@@ -5,120 +5,116 @@
 //  Created by Neemaa Meskin on 10/26/25.
 //
 
-import TinderCloneSwiftUI
-import os
-import UIKit
 import SwiftUI
-import os
 import UIKit
+import os
 
 private let logger = Logger(subsystem: "com.noshtown.app", category: "ContentView")
 
 struct ContentView: View {
-    @State private var profiles: [ProfileCardModel] = []
-
-    var body: some View {
-        NavigationStack {
-            List(profiles) { profile in
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text(profile.name)
-                            .font(.headline)
-                        Spacer()
-                        Text("Age: \(profile.age)")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    HStack(spacing: 16) {
-                        ForEach(Array(profile.badgeImages.enumerated()), id: \.offset) { _, image in
-                            Image(uiImage: image)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: 48, height: 48)
-                        }
-                    }
-                }
-                .padding(.vertical, 8)
-            }
-            .listStyle(.plain)
-            .navigationTitle("Nosh Town Profiles")
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Reload") {
-                        self.reloadProfiles()
-                    }
-                }
-            }
-            .onAppear {
-                self.reloadProfiles()
-            }
-        }
-    }
-
-    private func reloadProfiles() {
-        self.profiles = DemoProfileFactory.makeProfiles()
-    @State private var profileDeck: [ProfileCardModel] = DemoProfiles.makeDeck()
+    @State private var profiles: [ProfileCardModel] = DemoProfileFactory.makeProfiles()
     @State private var swipeHistory: [SwipeHistoryEntry] = []
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    SwipeView(profiles: $profileDeck, onSwiped: handleSwipeResult)
-                        .frame(height: 420)
-                        .accessibilityIdentifier("profileSwipeView")
-
+            List {
+                ForEach(profiles) { profile in
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Swipe History")
-                            .font(.headline)
+                        headerView(for: profile)
+                        badgesView(for: profile)
+                        actionButtons(for: profile)
+                    }
+                    .padding(.vertical, 8)
+                }
 
-                        if swipeHistory.isEmpty {
-                            Text("No swipes yet.")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(swipeHistory, id: \.self) { entry in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(entry.profileDescription)
-                                        .font(.subheadline)
-                                    Text(entry.timestamp.formatted(date: .omitted, time: .shortened))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.vertical, 4)
+                if !swipeHistory.isEmpty {
+                    Section("Swipe History") {
+                        ForEach(swipeHistory, id: \.self) { entry in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(entry.profileDescription)
+                                    .font(.subheadline)
+                                Text(entry.timestamp.formatted(date: .omitted, time: .shortened))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 4)
                         }
                     }
-
-                    Button(action: reloadDeck) {
-                        Label("Reload Deck", systemImage: "arrow.clockwise")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
                 }
-                .padding()
             }
-            .navigationTitle("Discover")
-        }
-        .onAppear {
-            logger.info("ContentView appeared with initial deck size \(profileDeck.count)")
+            .listStyle(.insetGrouped)
+            .navigationTitle("Nosh Town Profiles")
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Reload") {
+                        logger.info("Reload toolbar action triggered.")
+                        reloadProfiles()
+                    }
+                }
+            }
+            .onAppear {
+                logger.info("ContentView appeared with profile count \(profiles.count, privacy: .public).")
+            }
         }
     }
 
-    private func handleSwipeResult(_ profile: ProfileCardModel, _ didLike: Bool) {
+    private func headerView(for profile: ProfileCardModel) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(profile.name)
+                .font(.headline)
+            Text("Age: \(profile.age)")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func badgesView(for profile: ProfileCardModel) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 16) {
+                ForEach(Array(profile.badgeImages.enumerated()), id: \.offset) { _, image in
+                    Image(uiImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 48, height: 48)
+                        .accessibilityLabel(Text("Badge icon"))
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private func actionButtons(for profile: ProfileCardModel) -> some View {
+        HStack(spacing: 16) {
+            Button {
+                handleSwipeResult(profile, didLike: false)
+            } label: {
+                Label("Dislike", systemImage: "xmark")
+            }
+            .buttonStyle(.bordered)
+
+            Button {
+                handleSwipeResult(profile, didLike: true)
+            } label: {
+                Label("Like", systemImage: "heart.fill")
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func handleSwipeResult(_ profile: ProfileCardModel, didLike: Bool) {
         let entry = SwipeHistoryEntry(profileName: profile.name, didLike: didLike, timestamp: Date())
         swipeHistory.append(entry)
 
         let outcome = didLike ? "liked" : "disliked"
-        logger.info("Recorded swipe for profile \(profile.name, privacy: .public) with outcome \(outcome, privacy: .public)")
+        logger.info("Recorded swipe for profile \(profile.name, privacy: .public) with outcome \(outcome, privacy: .public).")
     }
 
-    private func reloadDeck() {
-        profileDeck = DemoProfiles.makeDeck()
+    private func reloadProfiles() {
+        profiles = DemoProfileFactory.makeProfiles()
         swipeHistory.removeAll()
-        logger.info("Reloaded profile deck with \(profileDeck.count) entries")
+        logger.info("Reloaded profile list with \(profiles.count, privacy: .public) entries.")
     }
 }
 
@@ -195,7 +191,10 @@ enum DemoProfileFactory {
             tintColor.setFill()
             context.fill(CGRect(origin: .zero, size: badgeSize))
         }
-private struct SwipeHistoryEntry: Hashable {
+    }
+}
+
+struct SwipeHistoryEntry: Hashable {
     let profileName: String
     let didLike: Bool
     let timestamp: Date
@@ -203,16 +202,5 @@ private struct SwipeHistoryEntry: Hashable {
     var profileDescription: String {
         let outcomeText = didLike ? "Liked" : "Disliked"
         return "\(outcomeText): \(profileName)"
-    }
-}
-
-private enum DemoProfiles {
-    static func makeDeck() -> [ProfileCardModel] {
-        let fallbackImage = UIImage(systemName: "person.crop.circle") ?? UIImage()
-        return [
-            ProfileCardModel(userId: UUID().uuidString, name: "Alex", age: 28, pictures: [fallbackImage]),
-            ProfileCardModel(userId: UUID().uuidString, name: "Jordan", age: 32, pictures: [fallbackImage]),
-            ProfileCardModel(userId: UUID().uuidString, name: "Taylor", age: 25, pictures: [fallbackImage])
-        ]
     }
 }
