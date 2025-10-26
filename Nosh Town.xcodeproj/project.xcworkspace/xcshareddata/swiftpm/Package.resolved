@@ -1,0 +1,15 @@
+{
+  "originHash" : "a3e9c4df396f4bc4d5af9b242c87d8df8151c9e272ae3553e37b46895a0262e4",
+  "pins" : [
+    {
+      "identity" : "swipecardskit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/tobi404/SwipeCardsKit",
+      "state" : {
+        "revision" : "169cb840aee51aff01a1bbb0c741c336ec921f80",
+        "version" : "0.2.2"
+      }
+    }
+  ],
+  "version" : 3
+}
