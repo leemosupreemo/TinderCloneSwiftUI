@@ -7,43 +7,31 @@
 
 import SwiftUI
 import UIKit
+import SwipeCardsKit
 import os
 
 private let logger = Logger(subsystem: "com.noshtown.app", category: "ContentView")
 
 struct ContentView: View {
     @State private var profiles: [ProfileCardModel] = DemoProfileFactory.makeProfiles()
+    @State private var selectedProfile: ProfileCardModel?
+    @State private var popTrigger: CardSwipeDirection?
     @State private var swipeHistory: [SwipeHistoryEntry] = []
 
     var body: some View {
         NavigationStack {
-            List {
-                ForEach(profiles) { profile in
-                    VStack(alignment: .leading, spacing: 12) {
-                        headerView(for: profile)
-                        badgesView(for: profile)
-                        actionButtons(for: profile)
-                    }
-                    .padding(.vertical, 8)
-                }
+            ScrollView {
+                VStack(spacing: 24) {
+                    cardDeckSection()
+                    actionButtons()
 
-                if !swipeHistory.isEmpty {
-                    Section("Swipe History") {
-                        ForEach(swipeHistory, id: \.self) { entry in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(entry.profileDescription)
-                                    .font(.subheadline)
-                                Text(entry.timestamp.formatted(date: .omitted, time: .shortened))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 4)
-                        }
+                    if !swipeHistory.isEmpty {
+                        historySection()
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 24)
             }
-            .listStyle(.insetGrouped)
             .navigationTitle("Nosh Town Profiles")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -59,48 +47,114 @@ struct ContentView: View {
         }
     }
 
-    private func headerView(for profile: ProfileCardModel) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(profile.name)
-                .font(.headline)
-            Text("Age: \(profile.age)")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private func badgesView(for profile: ProfileCardModel) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 16) {
-                ForEach(Array(profile.badgeImages.enumerated()), id: \.offset) { _, image in
-                    Image(uiImage: image)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 48, height: 48)
-                        .accessibilityLabel(Text("Badge icon"))
+    private func cardDeckSection() -> some View {
+        Group {
+            if profiles.isEmpty {
+                noProfilesPlaceholder()
+            } else {
+                CardSwipeView(
+                    items: $profiles,
+                    selectedItem: $selectedProfile,
+                    popTrigger: $popTrigger
+                ) { profile, progress, direction in
+                    ProfileCardView(
+                        profile: profile,
+                        swipeProgress: progress,
+                        swipeDirection: direction
+                    )
+                    .accessibilityLabel(Text("Profile card for \(profile.name)"))
+                }
+                .frame(height: 420)
+                .onSwipeEnd { profile, direction in
+                    logger.notice("Completed swipe for profile \(profile.name, privacy: .public) with direction \(direction.logDescription, privacy: .public).")
+                    handleSwipeCompletion(for: profile, direction: direction)
+                }
+                .onThresholdPassed { profile, direction in
+                    logger.debug("Swipe threshold passed for profile \(profile.name, privacy: .public) heading \(direction.logDescription, privacy: .public).")
+                }
+                .onNoMoreCardsLeft {
+                    logger.notice("No more cards left in deck after swipe interaction.")
                 }
             }
-            .padding(.vertical, 4)
         }
     }
 
-    private func actionButtons(for profile: ProfileCardModel) -> some View {
+    private func actionButtons() -> some View {
         HStack(spacing: 16) {
             Button {
-                handleSwipeResult(profile, didLike: false)
+                logger.info("Dislike button tapped with remaining profile count \(profiles.count, privacy: .public).")
+                triggerSwipe(.left)
             } label: {
                 Label("Dislike", systemImage: "xmark")
             }
             .buttonStyle(.bordered)
+            .disabled(profiles.isEmpty)
 
             Button {
-                handleSwipeResult(profile, didLike: true)
+                logger.info("Like button tapped with remaining profile count \(profiles.count, privacy: .public).")
+                triggerSwipe(.right)
             } label: {
                 Label("Like", systemImage: "heart.fill")
             }
             .buttonStyle(.borderedProminent)
+            .disabled(profiles.isEmpty)
+        }
+        .frame(maxWidth: .infinity, alignment: .center)
+    }
+
+    private func historySection() -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Swipe History")
+                .font(.headline)
+
+            VStack(spacing: 8) {
+                ForEach(swipeHistory, id: \.self) { entry in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(entry.profileDescription)
+                            .font(.subheadline)
+                        Text(entry.timestamp.formatted(date: .omitted, time: .shortened))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 4)
+                    .padding(.horizontal, 8)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func noProfilesPlaceholder() -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: "person.crop.circle.badge.questionmark")
+                .font(.system(size: 48))
+                .foregroundStyle(.secondary)
+            Text("No more profiles available")
+                .font(.headline)
+            Text("Tap Reload to fetch a fresh batch of local foodies.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding()
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func handleSwipeCompletion(for profile: ProfileCardModel, direction: CardSwipeDirection) {
+        defer {
+            popTrigger = nil
+        }
+
+        guard direction != .idle else {
+            logger.debug("Swipe completed without action for profile \(profile.name, privacy: .public).")
+            return
+        }
+
+        let didLike = direction == .right
+        handleSwipeResult(profile, didLike: didLike)
     }
 
     private func handleSwipeResult(_ profile: ProfileCardModel, didLike: Bool) {
@@ -111,9 +165,21 @@ struct ContentView: View {
         logger.info("Recorded swipe for profile \(profile.name, privacy: .public) with outcome \(outcome, privacy: .public).")
     }
 
+    private func triggerSwipe(_ direction: CardSwipeDirection) {
+        guard profiles.isNotEmpty else {
+            logger.debug("Swipe trigger ignored because deck is empty.")
+            return
+        }
+
+        logger.debug("Triggering programmatic swipe with direction \(direction.logDescription, privacy: .public).")
+        popTrigger = direction
+    }
+
     private func reloadProfiles() {
         profiles = DemoProfileFactory.makeProfiles()
         swipeHistory.removeAll()
+        selectedProfile = nil
+        popTrigger = nil
         logger.info("Reloaded profile list with \(profiles.count, privacy: .public) entries.")
     }
 }
@@ -122,12 +188,24 @@ struct ContentView: View {
     ContentView()
 }
 
-struct ProfileCardModel: Identifiable {
+extension Collection {
+    fileprivate var isNotEmpty: Bool { !isEmpty }
+}
+
+struct ProfileCardModel: Identifiable, Hashable {
     let id = UUID()
     let name: String
     let age: Int
     let accentColor: Color
     let badgeImages: [UIImage]
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
+
+    static func == (lhs: ProfileCardModel, rhs: ProfileCardModel) -> Bool {
+        lhs.id == rhs.id
+    }
 }
 
 enum DemoProfileFactory {
@@ -202,5 +280,98 @@ struct SwipeHistoryEntry: Hashable {
     var profileDescription: String {
         let outcomeText = didLike ? "Liked" : "Disliked"
         return "\(outcomeText): \(profileName)"
+    }
+}
+
+private struct ProfileCardView: View {
+    let profile: ProfileCardModel
+    let swipeProgress: CGFloat
+    let swipeDirection: CardSwipeDirection
+
+    private static let logger = Logger(subsystem: "com.noshtown.app", category: "ProfileCardView")
+
+    init(profile: ProfileCardModel, swipeProgress: CGFloat, swipeDirection: CardSwipeDirection) {
+        self.profile = profile
+        self.swipeProgress = swipeProgress
+        self.swipeDirection = swipeDirection
+        Self.logger.debug("Rendering card for \(profile.name, privacy: .public) with progress \(swipeProgress, privacy: .public) and direction \(swipeDirection.logDescription, privacy: .public).")
+    }
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(LinearGradient(colors: gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing))
+
+            VStack(alignment: .leading, spacing: 16) {
+                headerView
+                badgesView
+                Spacer()
+                directionIndicator
+            }
+            .padding(24)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .shadow(radius: 8, x: 0, y: 6)
+    }
+
+    private var gradientColors: [Color] {
+        [profile.accentColor.opacity(0.9), profile.accentColor.opacity(0.6)]
+    }
+
+    private var headerView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(profile.name)
+                .font(.title)
+                .fontWeight(.semibold)
+                .foregroundStyle(.white)
+            Text("Age: \(profile.age)")
+                .font(.headline)
+                .foregroundStyle(.white.opacity(0.85))
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var badgesView: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 16) {
+                ForEach(Array(profile.badgeImages.enumerated()), id: \.offset) { _, image in
+                    Image(uiImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 56, height: 56)
+                        .padding(8)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .accessibilityLabel(Text("Badge icon"))
+                }
+            }
+        }
+    }
+
+    private var directionIndicator: some View {
+        let indicatorText = swipeDirection == .left ? "NOPE" : "LIKE"
+        let indicatorColor: Color = swipeDirection == .left ? .red : .green
+        let opacity = swipeDirection == .idle ? 0 : Double(min(1, max(0, swipeProgress)))
+
+        return Text(indicatorText)
+            .font(.headline)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(indicatorColor.opacity(0.85), in: Capsule())
+            .foregroundStyle(.white)
+            .opacity(opacity)
+            .accessibilityHidden(true)
+    }
+}
+
+private extension CardSwipeDirection {
+    var logDescription: String {
+        switch self {
+        case .left:
+            return "left"
+        case .right:
+            return "right"
+        case .idle:
+            return "idle"
+        }
     }
 }
