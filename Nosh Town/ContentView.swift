@@ -64,7 +64,6 @@ struct ContentView: View {
                 )
                 .accessibilityLabel(Text("Profile card for \(profile.name)"))
             }
-            .frame(height: 420)
             .onSwipeEnd { profile, direction in
                 logger.notice("Completed swipe for profile \(profile.name, privacy: .public) with direction \(direction.logDescription, privacy: .public).")
                 handleSwipeCompletion(for: profile, direction: direction)
@@ -75,6 +74,7 @@ struct ContentView: View {
             .onNoMoreCardsLeft {
                 logger.notice("No more cards left in deck after swipe interaction.")
             }
+            .frame(height: 420)
         }
     }
 
