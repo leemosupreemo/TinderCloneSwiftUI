@@ -47,34 +47,33 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder
     private func cardDeckSection() -> some View {
-        Group {
-            if profiles.isEmpty {
-                noProfilesPlaceholder()
-            } else {
-                CardSwipeView(
-                    items: $profiles,
-                    selectedItem: $selectedProfile,
-                    popTrigger: $popTrigger
-                ) { profile, progress, direction in
-                    ProfileCardView(
-                        profile: profile,
-                        swipeProgress: progress,
-                        swipeDirection: direction
-                    )
-                    .accessibilityLabel(Text("Profile card for \(profile.name)"))
-                }
-                .frame(height: 420)
-                .onSwipeEnd { profile, direction in
-                    logger.notice("Completed swipe for profile \(profile.name, privacy: .public) with direction \(direction.logDescription, privacy: .public).")
-                    handleSwipeCompletion(for: profile, direction: direction)
-                }
-                .onThresholdPassed { profile, direction in
-                    logger.debug("Swipe threshold passed for profile \(profile.name, privacy: .public) heading \(direction.logDescription, privacy: .public).")
-                }
-                .onNoMoreCardsLeft {
-                    logger.notice("No more cards left in deck after swipe interaction.")
-                }
+        if profiles.isEmpty {
+            noProfilesPlaceholder()
+        } else {
+            CardSwipeView(
+                items: $profiles,
+                selectedItem: $selectedProfile,
+                popTrigger: $popTrigger
+            ) { profile, progress, direction in
+                ProfileCardView(
+                    profile: profile,
+                    swipeProgress: progress,
+                    swipeDirection: direction
+                )
+                .accessibilityLabel(Text("Profile card for \(profile.name)"))
+            }
+            .frame(height: 420)
+            .onSwipeEnd { profile, direction in
+                logger.notice("Completed swipe for profile \(profile.name, privacy: .public) with direction \(direction.logDescription, privacy: .public).")
+                handleSwipeCompletion(for: profile, direction: direction)
+            }
+            .onThresholdPassed { profile, direction in
+                logger.debug("Swipe threshold passed for profile \(profile.name, privacy: .public) heading \(direction.logDescription, privacy: .public).")
+            }
+            .onNoMoreCardsLeft {
+                logger.notice("No more cards left in deck after swipe interaction.")
             }
         }
     }
