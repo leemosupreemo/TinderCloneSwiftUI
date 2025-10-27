@@ -236,10 +236,13 @@ extension Collection {
 struct ProfileCardModel: Identifiable, Hashable {
     let id = UUID()
     let name: String
-    let age: Int
     let accentColor: Color
     let accentUIColor: UIColor
     let badgeImages: [UIImage]
+    let restaurantName: String
+    let rating: Double
+    let operatingStatus: RestaurantOperatingStatus
+    let distanceMiles: Double
 
     func hash(into hasher: inout Hasher) {
         hasher.combine(id)
@@ -256,10 +259,10 @@ enum DemoProfileFactory {
     static func makeProfiles() -> [ProfileCardModel] {
         logger.info("Generating demo profile data.")
 
-        let samples: [(name: String, age: Int, color: UIColor)] = [
-            (name: "Morgan", age: 28, color: UIColor.systemTeal),
-            (name: "Harper", age: 34, color: UIColor.systemPink),
-            (name: "Dakota", age: 41, color: UIColor.systemIndigo)
+        let samples: [(name: String, color: UIColor, restaurantName: String, rating: Double, status: RestaurantOperatingStatus, distance: Double)] = [
+            (name: "Morgan", color: UIColor.systemTeal, restaurantName: "Morgan's Bistro", rating: 4.5, status: .openUntil("9:30 PM"), distance: 1.2),
+            (name: "Harper", color: UIColor.systemPink, restaurantName: "Harper's Hearth", rating: 4.8, status: .openUntil("10:00 PM"), distance: 2.4),
+            (name: "Dakota", color: UIColor.systemIndigo, restaurantName: "Dakota's Deli", rating: 3.9, status: .closed, distance: 0.6)
         ]
 
         let symbols = [
@@ -271,7 +274,7 @@ enum DemoProfileFactory {
         let configuration = UIImage.SymbolConfiguration(pointSize: 48, weight: .medium)
 
         let profiles = samples.map { sample -> ProfileCardModel in
-            logger.debug("Preparing profile assets for \(sample.name, privacy: .public).")
+            logger.debug("Preparing profile assets for \(sample.name, privacy: .public) and restaurant \(sample.restaurantName, privacy: .public).")
 
             let badgeImages = symbols.map { symbolName in
                 makeSymbolImage(
@@ -283,10 +286,13 @@ enum DemoProfileFactory {
 
             return ProfileCardModel(
                 name: sample.name,
-                age: sample.age,
                 accentColor: Color(sample.color),
                 accentUIColor: sample.color,
-                badgeImages: badgeImages
+                badgeImages: badgeImages,
+                restaurantName: sample.restaurantName,
+                rating: sample.rating,
+                operatingStatus: sample.status,
+                distanceMiles: sample.distance
             )
         }
 
@@ -337,7 +343,9 @@ private struct ProfileCardView: View {
         self.profile = profile
         self.swipeProgress = swipeProgress
         self.swipeDirection = swipeDirection
-        Self.logger.debug("Rendering card for \(profile.name, privacy: .public) with progress \(swipeProgress, privacy: .public) and direction \(swipeDirection.logDescription, privacy: .public).")
+        Self.logger.debug(
+            "Rendering card for \(profile.name, privacy: .public) representing restaurant \(profile.restaurantName, privacy: .public) with rating \(profile.rating, privacy: .public), status \(profile.operatingStatus.logDescription, privacy: .public), distance \(profile.distanceMiles, privacy: .public), progress \(swipeProgress, privacy: .public) and direction \(swipeDirection.logDescription, privacy: .public)."
+        )
     }
 
     var body: some View {
@@ -383,13 +391,17 @@ private struct ProfileCardView: View {
 
     private var headerView: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(profile.name)
+            Text(profile.restaurantName)
                 .font(.title)
                 .fontWeight(.semibold)
                 .foregroundStyle(.white)
-            Text("Age: \(profile.age)")
-                .font(.headline)
-                .foregroundStyle(.white.opacity(0.85))
+            ratingView
+            Text(profile.operatingStatus.statusText)
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.9))
+            Text(profile.distanceText)
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.9))
         }
         .accessibilityElement(children: .combine)
     }
@@ -425,6 +437,39 @@ private struct ProfileCardView: View {
             .accessibilityHidden(true)
             .frame(maxWidth: .infinity, alignment: .trailing)
     }
+
+    private var ratingView: some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 4) {
+                ForEach(0..<5, id: \.self) { index in
+                    Image(systemName: starImageName(for: index))
+                        .foregroundStyle(.yellow)
+                        .accessibilityHidden(true)
+                }
+            }
+
+            Text(String(format: "%.1f", profile.rating))
+                .font(.subheadline)
+                .fontWeight(.medium)
+                .foregroundStyle(.white)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text("Rated \(profile.rating, specifier: "%.1f") out of five stars"))
+    }
+
+    private func starImageName(for index: Int) -> String {
+        let threshold = Double(index) + 1
+
+        if profile.rating >= threshold {
+            return "star.fill"
+        }
+
+        if profile.rating >= threshold - 0.5 {
+            return "star.leadinghalf.filled"
+        }
+
+        return "star"
+    }
 }
 
 private extension CardSwipeDirection {
@@ -437,5 +482,34 @@ private extension CardSwipeDirection {
         case .idle:
             return "idle"
         }
+    }
+}
+
+enum RestaurantOperatingStatus: Hashable {
+    case openUntil(String)
+    case closed
+
+    var statusText: String {
+        switch self {
+        case let .openUntil(time):
+            return "Open until \(time)"
+        case .closed:
+            return "Closed"
+        }
+    }
+
+    var logDescription: String {
+        switch self {
+        case let .openUntil(time):
+            return "open until \(time)"
+        case .closed:
+            return "closed"
+        }
+    }
+}
+
+private extension ProfileCardModel {
+    var distanceText: String {
+        String(format: "%.1f miles away", distanceMiles)
     }
 }
