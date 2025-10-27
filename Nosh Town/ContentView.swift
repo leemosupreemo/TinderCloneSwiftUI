@@ -14,8 +14,8 @@ private let logger = Logger(subsystem: "com.noshtown.app", category: "ContentVie
 
 struct ContentView: View {
     @StateObject private var viewModel = ContentViewModel()
-    @State private var activeSwipeDirections: [ProfileCardModel.ID: CardSwipeDirection] = [:]
-    @State private var thresholdLoggedProfiles: Set<ProfileCardModel.ID> = []
+    @State private var activeSwipeDirections: [ProfileCardViewData.ID: CardSwipeDirection] = [:]
+    @State private var thresholdLoggedProfiles: Set<ProfileCardViewData.ID> = []
 
     private let swipeProgressThreshold: CGFloat = 0.55
 
@@ -66,7 +66,7 @@ struct ContentView: View {
         }
     }
 
-    private func cardView(for profile: ProfileCardModel, progress: CGFloat, direction: CardSwipeDirection) -> some View {
+    private func cardView(for profile: ProfileCardViewData, progress: CGFloat, direction: CardSwipeDirection) -> some View {
         ProfileCardView(
             profile: profile,
             swipeProgress: progress,
@@ -190,58 +190,6 @@ extension Collection {
     fileprivate var isNotEmpty: Bool { !isEmpty }
 }
 
-struct ProfileCardModel: Identifiable, Hashable {
-    let id = UUID()
-    let name: String
-    let accentColor: Color
-    let accentUIColor: UIColor
-    let restaurantName: String
-    let rating: Double
-    let operatingStatus: RestaurantOperatingStatus
-    let distanceMiles: Double
-
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(id)
-    }
-
-    static func == (lhs: ProfileCardModel, rhs: ProfileCardModel) -> Bool {
-        lhs.id == rhs.id
-    }
-}
-
-enum DemoProfileFactory {
-    private static let logger = Logger(subsystem: "com.noshtown.app", category: "DemoProfileFactory")
-
-    static func makeProfiles() -> [ProfileCardModel] {
-        logger.info("Generating demo profile data.")
-
-        let samples: [(name: String, color: UIColor, restaurantName: String, rating: Double, status: RestaurantOperatingStatus, distance: Double)] = [
-            (name: "Morgan", color: UIColor.systemTeal, restaurantName: "Morgan's Bistro", rating: 4.5, status: .openUntil("9:30 PM"), distance: 1.2),
-            (name: "Harper", color: UIColor.systemPink, restaurantName: "Harper's Hearth", rating: 4.8, status: .openUntil("10:00 PM"), distance: 2.4),
-            (name: "Dakota", color: UIColor.systemIndigo, restaurantName: "Dakota's Deli", rating: 3.9, status: .closed, distance: 0.6)
-        ]
-
-        let profiles = samples.map { sample -> ProfileCardModel in
-            logger.debug("Preparing profile assets for \(sample.name, privacy: .public) and restaurant \(sample.restaurantName, privacy: .public).")
-
-            return ProfileCardModel(
-                name: sample.name,
-                accentColor: Color(sample.color),
-                accentUIColor: sample.color,
-                restaurantName: sample.restaurantName,
-                rating: sample.rating,
-                operatingStatus: sample.status,
-                distanceMiles: sample.distance
-            )
-        }
-
-        logger.debug("Prepared demo profile count: \(profiles.count, privacy: .public).")
-        logger.info("Finished generating demo profile data.")
-        return profiles
-    }
-
-}
-
 struct SwipeHistoryEntry: Hashable {
     let profileName: String
     let didLike: Bool
@@ -254,25 +202,25 @@ struct SwipeHistoryEntry: Hashable {
 }
 
 private struct ProfileCardView: View {
-    let profile: ProfileCardModel
+    let profile: ProfileCardViewData
     let swipeProgress: CGFloat
     let swipeDirection: CardSwipeDirection
 
     private static let logger = Logger(subsystem: "com.noshtown.app", category: "ProfileCardView")
 
-    init(profile: ProfileCardModel, swipeProgress: CGFloat, swipeDirection: CardSwipeDirection) {
+    init(profile: ProfileCardViewData, swipeProgress: CGFloat, swipeDirection: CardSwipeDirection) {
         self.profile = profile
         self.swipeProgress = swipeProgress
         self.swipeDirection = swipeDirection
         Self.logger.debug(
-            "Rendering card for \(profile.name, privacy: .public) representing restaurant \(profile.restaurantName, privacy: .public) with rating \(profile.rating, privacy: .public), status \(profile.operatingStatus.logDescription, privacy: .public), distance \(profile.distanceMiles, privacy: .public), progress \(swipeProgress, privacy: .public) and direction \(swipeDirection.logDescription, privacy: .public)."
+            "Rendering card for \(profile.name, privacy: .public) representing restaurant \(profile.restaurantName, privacy: .public) with rating \(profile.rating, privacy: .public), status \(profile.operatingStatusLogDescription, privacy: .public), distance \(profile.distanceText, privacy: .public), progress \(swipeProgress, privacy: .public) and direction \(swipeDirection.logDescription, privacy: .public)."
         )
     }
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(LinearGradient(colors: gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                .fill(LinearGradient(colors: profile.gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing))
 
             headerView
                 .padding(24)
@@ -286,37 +234,27 @@ private struct ProfileCardView: View {
         .shadow(radius: 8, x: 0, y: 6)
     }
 
-    private var gradientColors: [Color] {
-        let primary = profile.accentUIColor.withAlphaComponent(1)
-        let secondary = ProfileCardView.makeSecondaryAccentColor(from: profile.accentUIColor)
-        return [Color(uiColor: primary), Color(uiColor: secondary)]
-    }
-
-    private static func makeSecondaryAccentColor(from baseColor: UIColor) -> UIColor {
-        var hue: CGFloat = 0
-        var saturation: CGFloat = 0
-        var brightness: CGFloat = 0
-        var alpha: CGFloat = 0
-
-        if baseColor.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) {
-            let adjustedSaturation = max(0, saturation * 0.85)
-            let adjustedBrightness = min(1, brightness * 1.1)
-            return UIColor(hue: hue, saturation: adjustedSaturation, brightness: adjustedBrightness, alpha: 1)
-        }
-
-        return baseColor.withAlphaComponent(1)
-    }
-
     private var headerView: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(profile.restaurantName)
-                .font(.title)
-                .fontWeight(.semibold)
-                .foregroundStyle(.white)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(uiImage: profile.accentSwatchImage)
+                    .resizable()
+                    .frame(width: 28, height: 28)
+                    .clipShape(Circle())
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(profile.restaurantName)
+                        .font(.title)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.white)
+                    Text(profile.operatingStatusText)
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.9))
+                }
+            }
+
             ratingView
-            Text(profile.operatingStatus.statusText)
-                .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.9))
             Text(profile.distanceText)
                 .font(.subheadline)
                 .foregroundStyle(.white.opacity(0.9))
@@ -349,7 +287,7 @@ private struct ProfileCardView: View {
                 }
             }
 
-            Text(String(format: "%.1f", profile.rating))
+            Text(profile.ratingText)
                 .font(.subheadline)
                 .fontWeight(.medium)
                 .foregroundStyle(.white)
@@ -373,7 +311,7 @@ private struct ProfileCardView: View {
     }
 }
 
-private extension CardSwipeDirection {
+extension CardSwipeDirection {
     var logDescription: String {
         switch self {
         case .left:
@@ -383,34 +321,5 @@ private extension CardSwipeDirection {
         case .idle:
             return "idle"
         }
-    }
-}
-
-enum RestaurantOperatingStatus: Hashable {
-    case openUntil(String)
-    case closed
-
-    var statusText: String {
-        switch self {
-        case let .openUntil(time):
-            return "Open until \(time)"
-        case .closed:
-            return "Closed"
-        }
-    }
-
-    var logDescription: String {
-        switch self {
-        case let .openUntil(time):
-            return "open until \(time)"
-        case .closed:
-            return "closed"
-        }
-    }
-}
-
-private extension ProfileCardModel {
-    var distanceText: String {
-        String(format: "%.1f miles away", distanceMiles)
     }
 }
