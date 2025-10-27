@@ -36,7 +36,6 @@ struct ContentView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 24)
             }
-            .navigationTitle("Nosh Town Profiles")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Reload") {
@@ -238,7 +237,6 @@ struct ProfileCardModel: Identifiable, Hashable {
     let name: String
     let accentColor: Color
     let accentUIColor: UIColor
-    let badgeImages: [UIImage]
     let restaurantName: String
     let rating: Double
     let operatingStatus: RestaurantOperatingStatus
@@ -265,30 +263,13 @@ enum DemoProfileFactory {
             (name: "Dakota", color: UIColor.systemIndigo, restaurantName: "Dakota's Deli", rating: 3.9, status: .closed, distance: 0.6)
         ]
 
-        let symbols = [
-            "person.crop.circle.fill",
-            "flame.fill",
-            "heart.circle.fill"
-        ]
-
-        let configuration = UIImage.SymbolConfiguration(pointSize: 48, weight: .medium)
-
         let profiles = samples.map { sample -> ProfileCardModel in
             logger.debug("Preparing profile assets for \(sample.name, privacy: .public) and restaurant \(sample.restaurantName, privacy: .public).")
-
-            let badgeImages = symbols.map { symbolName in
-                makeSymbolImage(
-                    named: symbolName,
-                    configuration: configuration,
-                    tintColor: sample.color
-                )
-            }
 
             return ProfileCardModel(
                 name: sample.name,
                 accentColor: Color(sample.color),
                 accentUIColor: sample.color,
-                badgeImages: badgeImages,
                 restaurantName: sample.restaurantName,
                 rating: sample.rating,
                 operatingStatus: sample.status,
@@ -301,24 +282,6 @@ enum DemoProfileFactory {
         return profiles
     }
 
-    private static func makeSymbolImage(
-        named symbolName: String,
-        configuration: UIImage.SymbolConfiguration,
-        tintColor: UIColor
-    ) -> UIImage {
-        if let image = UIImage(systemName: symbolName, withConfiguration: configuration) {
-            logger.debug("Applying tint to symbol asset for \(symbolName, privacy: .public).")
-            return image.withTintColor(tintColor, renderingMode: .alwaysOriginal)
-        }
-
-        logger.error("Falling back to solid color badge rendering for \(symbolName, privacy: .public).")
-        let badgeSize = CGSize(width: 48, height: 48)
-        let renderer = UIGraphicsImageRenderer(size: badgeSize)
-        return renderer.image { context in
-            tintColor.setFill()
-            context.fill(CGRect(origin: .zero, size: badgeSize))
-        }
-    }
 }
 
 struct SwipeHistoryEntry: Hashable {
@@ -353,16 +316,13 @@ private struct ProfileCardView: View {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .fill(LinearGradient(colors: gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing))
 
-            VStack(alignment: .leading, spacing: 16) {
-                badgesView
-                Spacer()
-                directionIndicator
-            }
-            .padding(24)
-
             headerView
                 .padding(24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+
+            directionIndicator
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .shadow(radius: 8, x: 0, y: 6)
@@ -406,22 +366,6 @@ private struct ProfileCardView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var badgesView: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 16) {
-                ForEach(Array(profile.badgeImages.enumerated()), id: \.offset) { _, image in
-                    Image(uiImage: image)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 56, height: 56)
-                        .padding(8)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .accessibilityLabel(Text("Badge icon"))
-                }
-            }
-        }
-    }
-
     private var directionIndicator: some View {
         let indicatorText = swipeDirection == .left ? "NOPE" : "LIKE"
         let indicatorColor: Color = swipeDirection == .left ? .red : .green
@@ -435,7 +379,6 @@ private struct ProfileCardView: View {
             .foregroundStyle(.white)
             .opacity(opacity)
             .accessibilityHidden(true)
-            .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     private var ratingView: some View {
