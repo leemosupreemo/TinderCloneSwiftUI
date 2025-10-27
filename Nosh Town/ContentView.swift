@@ -16,6 +16,7 @@ struct ContentView: View {
     @StateObject private var viewModel = ContentViewModel()
     @State private var activeSwipeDirections: [ProfileCardViewData.ID: CardSwipeDirection] = [:]
     @State private var thresholdLoggedProfiles: Set<ProfileCardViewData.ID> = []
+    @State private var isShowingBookmarks = false
 
     private let swipeProgressThreshold: CGFloat = 0.55
 
@@ -23,12 +24,9 @@ struct ContentView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
+                    bookmarkButtonRow()
                     cardDeckSection()
                     actionButtons()
-
-                    if !viewModel.swipeHistory.isEmpty {
-                        historySection()
-                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 24)
@@ -45,6 +43,29 @@ struct ContentView: View {
                 logger.info("ContentView appeared with profile count \(viewModel.profiles.count, privacy: .public).")
             }
         }
+    }
+
+    private func bookmarkButtonRow() -> some View {
+        HStack {
+            Spacer()
+            Button {
+                logger.info("Bookmark button tapped with liked history count \(viewModel.likedSwipeHistory.count, privacy: .public).")
+                isShowingBookmarks = true
+            } label: {
+                Image(systemName: "bookmark.fill")
+                    .imageScale(.large)
+                    .accessibilityLabel(Text("View bookmarked history"))
+            }
+            .buttonStyle(.plain)
+        }
+        .background(
+            NavigationLink(isActive: $isShowingBookmarks) {
+                SwipeHistoryView(entries: viewModel.likedSwipeHistory)
+            } label: {
+                EmptyView()
+            }
+            .hidden()
+        )
     }
 
     @ViewBuilder
@@ -139,30 +160,6 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, alignment: .center)
     }
 
-    private func historySection() -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Swipe History")
-                .font(.headline)
-
-            VStack(spacing: 8) {
-                ForEach(viewModel.swipeHistory, id: \.self) { entry in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(entry.profileDescription)
-                            .font(.subheadline)
-                        Text(entry.timestamp.formatted(date: .omitted, time: .shortened))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 4)
-                    .padding(.horizontal, 8)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     private func noProfilesPlaceholder() -> some View {
         VStack(spacing: 12) {
             Image(systemName: "person.crop.circle.badge.questionmark")
@@ -190,10 +187,18 @@ extension Collection {
     fileprivate var isNotEmpty: Bool { !isEmpty }
 }
 
-struct SwipeHistoryEntry: Hashable {
+struct SwipeHistoryEntry: Identifiable, Hashable {
+    let id: UUID
     let profileName: String
     let didLike: Bool
     let timestamp: Date
+
+    init(id: UUID = UUID(), profileName: String, didLike: Bool, timestamp: Date) {
+        self.id = id
+        self.profileName = profileName
+        self.didLike = didLike
+        self.timestamp = timestamp
+    }
 
     var profileDescription: String {
         let outcomeText = didLike ? "Liked" : "Disliked"
