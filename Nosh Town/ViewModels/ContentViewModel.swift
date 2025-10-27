@@ -5,6 +5,7 @@
 
 import Foundation
 import SwiftUI
+import Combine
 import UIKit
 import os
 import SwipeCardsKit
@@ -52,7 +53,7 @@ final class ContentViewModel: ObservableObject {
     }
 
     func triggerSwipe(_ direction: CardSwipeDirection) {
-        guard self.profiles.isNotEmpty else {
+        guard !self.profiles.isEmpty else {
             logger.debug("Swipe trigger ignored because deck is empty.")
             return
         }
