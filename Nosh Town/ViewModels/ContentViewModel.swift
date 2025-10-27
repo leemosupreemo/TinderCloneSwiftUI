@@ -15,23 +15,35 @@ final class ContentViewModel: ObservableObject {
     @Published var selectedProfile: ProfileCardViewData?
     @Published var popTrigger: CardSwipeDirection?
     @Published var swipeHistory: [SwipeHistoryEntry]
+    @Published var filters: ContentFilters {
+        didSet {
+            logger.info("Filters updated to \(filters.logDescription, privacy: .public).")
+            applyFilters()
+        }
+    }
 
     var likedSwipeHistory: [SwipeHistoryEntry] {
         swipeHistory.filter(\.didLike)
     }
 
     private let logger = Logger(subsystem: "com.noshtown.app", category: "ContentView")
+    private var allProfiles: [Profile]
 
     init(
-        profiles: [ProfileCardViewData] = [],
         selectedProfile: ProfileCardViewData? = nil,
         popTrigger: CardSwipeDirection? = nil,
-        swipeHistory: [SwipeHistoryEntry] = []
+        swipeHistory: [SwipeHistoryEntry] = [],
+        filters: ContentFilters = ContentFilters()
     ) {
-        self.profiles = profiles.isEmpty ? ContentViewModel.loadInitialProfiles(logger: logger) : profiles
+        self.profiles = []
         self.selectedProfile = selectedProfile
         self.popTrigger = popTrigger
         self.swipeHistory = swipeHistory
+        self.filters = filters
+        self.allProfiles = []
+
+        self.allProfiles = ContentViewModel.loadInitialProfiles(logger: logger)
+        applyFilters()
     }
 
     func handleSwipeCompletion(for profile: ProfileCardViewData, direction: CardSwipeDirection) {
@@ -52,6 +64,16 @@ final class ContentViewModel: ObservableObject {
         let entry = SwipeHistoryEntry(profileName: profile.name, didLike: didLike, timestamp: Date())
         self.swipeHistory.append(entry)
 
+        let originalCount = self.allProfiles.count
+        self.allProfiles.removeAll { $0.id == profile.id }
+        let removedCount = originalCount - self.allProfiles.count
+
+        if removedCount > 0 {
+            logger.debug("Removed \(removedCount, privacy: .public) profile(s) with id \(profile.id.uuidString, privacy: .public) from master collection after swipe.")
+        } else {
+            logger.debug("No matching profile found in master collection for id \(profile.id.uuidString, privacy: .public) during swipe result handling.")
+        }
+
         let outcome = didLike ? "liked" : "disliked"
         logger.info("Recorded swipe for profile \(profile.name, privacy: .public) with outcome \(outcome, privacy: .public).")
     }
@@ -67,19 +89,59 @@ final class ContentViewModel: ObservableObject {
     }
 
     func reloadProfiles() {
-        self.profiles = ContentViewModel.loadInitialProfiles(logger: logger)
+        logger.info("Reload requested by user interface. Re-fetching demo profiles and reapplying filters.")
+        self.allProfiles = ContentViewModel.loadInitialProfiles(logger: logger)
+        applyFilters()
         self.swipeHistory.removeAll()
         self.selectedProfile = nil
         self.popTrigger = nil
-        logger.info("Reloaded profile list with \(self.profiles.count, privacy: .public) entries.")
+        logger.info("Completed reload. Current visible profile count after filtering: \(self.profiles.count, privacy: .public).")
     }
 
-    private static func loadInitialProfiles(logger: Logger) -> [ProfileCardViewData] {
+    private func applyFilters() {
+        logger.info("Applying filter set to full profile collection of size \(self.allProfiles.count, privacy: .public).")
+
+        let filteredProfiles = self.allProfiles.filter { profile in
+            var matches = profile.distanceMiles <= filters.maxDistance
+
+            if matches, filters.onlyShowOpen {
+                if case .closed = profile.operatingStatus {
+                    matches = false
+                }
+            }
+
+            if matches, filters.minimumRating > 0 {
+                matches = profile.rating >= Double(filters.minimumRating)
+            }
+
+            if matches, !filters.selectedCategories.isEmpty {
+                matches = !profile.dishCategories.isDisjoint(with: filters.selectedCategories)
+            }
+
+            return matches
+        }
+
+        let mappedProfiles = ContentViewModel.mapProfilesToViewData(filteredProfiles, logger: logger)
+        self.profiles = mappedProfiles
+
+        if let currentSelection = selectedProfile, !mappedProfiles.contains(currentSelection) {
+            logger.notice("Selected profile \(currentSelection.name, privacy: .public) no longer available after filtering. Clearing selection.")
+            self.selectedProfile = nil
+        }
+
+        if self.popTrigger != nil {
+            logger.debug("Clearing pending swipe trigger following filter application.")
+            self.popTrigger = nil
+        }
+
+        logger.info("Filter application finished with \(mappedProfiles.count, privacy: .public) visible profiles.")
+    }
+
+    private static func loadInitialProfiles(logger: Logger) -> [Profile] {
         logger.info("Loading initial profile set for view model consumption.")
         let profiles = DemoProfileService.makeProfiles()
-        let mappedProfiles = mapProfilesToViewData(profiles, logger: logger)
-        logger.debug("Initial mapping produced \(mappedProfiles.count, privacy: .public) view data entries.")
-        return mappedProfiles
+        logger.debug("Loaded demo profile payload count: \(profiles.count, privacy: .public).")
+        return profiles
     }
 
     private static func mapProfilesToViewData(_ profiles: [Profile], logger: Logger) -> [ProfileCardViewData] {
@@ -184,4 +246,42 @@ struct ProfileCardViewData: Identifiable, Hashable {
     let accentUIColor: UIColor
     let gradientColors: [Color]
     let accentSwatchImage: UIImage
+}
+
+struct ContentFilters: Equatable {
+    static let distanceRange: ClosedRange<Double> = 1...50
+    static let maximumRating: Int = 5
+
+    var maxDistance: Double
+    var selectedCategories: Set<DishCategory>
+    var onlyShowOpen: Bool
+    var minimumRating: Int
+
+    init(
+        maxDistance: Double = ContentFilters.distanceRange.upperBound,
+        selectedCategories: Set<DishCategory> = [],
+        onlyShowOpen: Bool = false,
+        minimumRating: Int = 0
+    ) {
+        self.maxDistance = max(ContentFilters.distanceRange.lowerBound, min(maxDistance, ContentFilters.distanceRange.upperBound))
+        self.selectedCategories = selectedCategories
+        self.onlyShowOpen = onlyShowOpen
+        self.minimumRating = max(0, min(minimumRating, ContentFilters.maximumRating))
+    }
+
+    var logDescription: String {
+        let categoriesDescription: String
+
+        if selectedCategories.isEmpty {
+            categoriesDescription = "any"
+        } else {
+            let sortedCategories = selectedCategories
+                .map(\.displayName)
+                .sorted()
+                .joined(separator: ", ")
+            categoriesDescription = sortedCategories
+        }
+
+        return "distance ≤ \(String(format: "%.1f", maxDistance)) miles, categories: \(categoriesDescription), openOnly: \(onlyShowOpen), minimumRating: \(minimumRating)"
+    }
 }
