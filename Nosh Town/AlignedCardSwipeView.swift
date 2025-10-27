@@ -21,7 +21,6 @@ private final class AlignedCardConfiguration<Item: Identifiable> {
     var onThresholdPassed: (() -> Void)?
     var onNoMoreCardsLeft: (() -> Void)?
     let visibleCount = 4
-    let screenWidth = UIScreen.main.bounds.width
 }
 
 struct AlignedCardSwipeView<Item: Identifiable & Hashable, Content: View>: View {
@@ -71,6 +70,14 @@ struct AlignedCardSwipeView<Item: Identifiable & Hashable, Content: View>: View 
     }
 
     var body: some View {
+        deckContent
+            .task(id: popTrigger) {
+                let trigger = await MainActor.run { popTrigger }
+                await handlePopTriggerChange(trigger)
+            }
+    }
+
+    private var deckContent: some View {
         ZStack {
             ForEach(Array(items.prefix(configuration.visibleCount).enumerated()), id: \.element.id) { index, item in
                 let progress = index == 0 ? min(abs(offset.x) / configuration.triggerThreshold, 1) : 0
@@ -91,13 +98,6 @@ struct AlignedCardSwipeView<Item: Identifiable & Hashable, Content: View>: View 
         .onAppear {
             selectedItem = items.first
             deckLogger.info("AlignedCardSwipeView appeared with \(items.count, privacy: .public) items.")
-        }
-        .onChange(of: popTrigger ?? .idle) { newValue in
-            guard newValue != .idle else { return }
-            deckLogger.debug("Received programmatic swipe trigger with direction \(newValue.logDescription, privacy: .public).")
-            lastDirection = newValue
-            popItem(notifyCaller: false)
-            popTrigger = nil
         }
     }
 
@@ -127,7 +127,7 @@ struct AlignedCardSwipeView<Item: Identifiable & Hashable, Content: View>: View 
         let offsetY = configuration.animateOnYAxes ? value.translation.height : 0
         offset = CGPoint(x: offsetX, y: offsetY)
 
-        let newDirection = CardSwipeDirection(offset: offsetX)
+        let newDirection = CardSwipeDirection.resolve(fromHorizontalOffset: offsetX)
         if lastDirection != newDirection {
             deckLogger.debug("Swipe direction changed to \(newDirection.logDescription, privacy: .public).")
             lastDirection = newDirection
@@ -153,12 +153,29 @@ struct AlignedCardSwipeView<Item: Identifiable & Hashable, Content: View>: View 
         }
     }
 
+    @MainActor
+    private func resolveActiveScreenWidth() -> CGFloat {
+        if let screen = UIApplication.shared.connectedScenes
+            .compactMap({ ($0 as? UIWindowScene)?.screen })
+            .first {
+            let width = screen.bounds.width
+            deckLogger.debug("Resolved active screen width as \(Double(width), privacy: .public).")
+            return width
+        }
+
+        deckLogger.error("Unable to resolve an active screen. Defaulting translation width to zero.")
+        return 0
+    }
+
+    @MainActor
     private func animatePoppedItem() {
         let multiplier: CGFloat = poppedDirection == .left ? -1 : 1
+        let translationWidth = resolveActiveScreenWidth() * multiplier
+        deckLogger.debug("Animating popped card with computed translation \(Double(translationWidth), privacy: .public).")
 
         if #available(iOS 17.0, *) {
             withAnimation(.spring(duration: 0.5)) {
-                poppedOffset.x += (configuration.screenWidth * multiplier)
+                poppedOffset.x += translationWidth
             } completion: {
                 deckLogger.debug("Popped card animation completed. Clearing state.")
                 self.poppedItem = nil
@@ -171,7 +188,7 @@ struct AlignedCardSwipeView<Item: Identifiable & Hashable, Content: View>: View 
             }
         } else {
             withAnimation(.spring(duration: 0.5)) {
-                poppedOffset.x += (configuration.screenWidth * multiplier)
+                poppedOffset.x += translationWidth
             }
 
             Task {
@@ -189,6 +206,15 @@ struct AlignedCardSwipeView<Item: Identifiable & Hashable, Content: View>: View 
                 }
             }
         }
+    }
+
+    @MainActor
+    private func handlePopTriggerChange(_ newValue: CardSwipeDirection?) {
+        guard let newValue, newValue != .idle else { return }
+        deckLogger.debug("Received programmatic swipe trigger with direction \(newValue.logDescription, privacy: .public).")
+        lastDirection = newValue
+        popItem(notifyCaller: false)
+        popTrigger = nil
     }
 
     private func popItem(notifyCaller: Bool = true) {
@@ -260,5 +286,19 @@ private struct AlignedCardSwipeEffect: ViewModifier {
             content
                 .zIndex(zPosition)
         }
+    }
+}
+
+private extension CardSwipeDirection {
+    static func resolve(fromHorizontalOffset offset: CGFloat, deadzone: CGFloat = 0) -> CardSwipeDirection {
+        if offset < -deadzone {
+            return .left
+        }
+
+        if offset > deadzone {
+            return .right
+        }
+
+        return .idle
     }
 }
