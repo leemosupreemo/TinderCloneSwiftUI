@@ -17,6 +17,10 @@ struct ContentView: View {
     @State private var selectedProfile: ProfileCardModel?
     @State private var popTrigger: CardSwipeDirection?
     @State private var swipeHistory: [SwipeHistoryEntry] = []
+    @State private var activeSwipeDirections: [ProfileCardModel.ID: CardSwipeDirection] = [:]
+    @State private var thresholdLoggedProfiles: Set<ProfileCardModel.ID> = []
+
+    private let swipeProgressThreshold: CGFloat = 0.55
 
     var body: some View {
         NavigationStack {
@@ -57,24 +61,58 @@ struct ContentView: View {
                 selectedItem: $selectedProfile,
                 popTrigger: $popTrigger
             ) { profile, progress, direction in
-                ProfileCardView(
-                    profile: profile,
-                    swipeProgress: progress,
-                    swipeDirection: direction
-                )
-                .accessibilityLabel(Text("Profile card for \(profile.name)"))
-            }
-            .onSwipeEnd { profile, direction in
-                logger.notice("Completed swipe for profile \(profile.name, privacy: .public) with direction \(direction.logDescription, privacy: .public).")
-                handleSwipeCompletion(for: profile, direction: direction)
-            }
-            .onThresholdPassed { profile, direction in
-                logger.debug("Swipe threshold passed for profile \(profile.name, privacy: .public) heading \(direction.logDescription, privacy: .public).")
+                cardView(for: profile, progress: progress, direction: direction)
             }
             .onNoMoreCardsLeft {
                 logger.notice("No more cards left in deck after swipe interaction.")
             }
             .frame(height: 420)
+        }
+    }
+
+    private func cardView(for profile: ProfileCardModel, progress: CGFloat, direction: CardSwipeDirection) -> some View {
+        ProfileCardView(
+            profile: profile,
+            swipeProgress: progress,
+            swipeDirection: direction
+        )
+        .accessibilityLabel(Text("Profile card for \(profile.name)"))
+        .onChange(of: direction) { newDirection in
+            logger.debug("Tracking swipe direction update for profile \(profile.name, privacy: .public) to \(newDirection.logDescription, privacy: .public).")
+            activeSwipeDirections[profile.id] = newDirection
+
+            if newDirection == .idle {
+                thresholdLoggedProfiles.remove(profile.id)
+            }
+        }
+        .onChange(of: progress) { newProgress in
+            guard let trackedDirection = activeSwipeDirections[profile.id], trackedDirection != .idle else {
+                return
+            }
+
+            let magnitude = abs(newProgress)
+
+            if magnitude >= swipeProgressThreshold {
+                if thresholdLoggedProfiles.insert(profile.id).inserted {
+                    logger.debug("Swipe progress threshold met for profile \(profile.name, privacy: .public) heading \(trackedDirection.logDescription, privacy: .public) with magnitude \(Double(magnitude), privacy: .public).")
+                }
+            } else if thresholdLoggedProfiles.contains(profile.id) {
+                thresholdLoggedProfiles.remove(profile.id)
+                logger.debug("Swipe progress receded below threshold for profile \(profile.name, privacy: .public).")
+            }
+        }
+        .onDisappear {
+            let finalDirection = activeSwipeDirections.removeValue(forKey: profile.id) ?? .idle
+
+            thresholdLoggedProfiles.remove(profile.id)
+
+            guard finalDirection != .idle else {
+                logger.debug("Swipe ended without actionable direction for profile \(profile.name, privacy: .public).")
+                return
+            }
+
+            logger.notice("Completed swipe for profile \(profile.name, privacy: .public) with direction \(finalDirection.logDescription, privacy: .public).")
+            handleSwipeCompletion(for: profile, direction: finalDirection)
         }
     }
 
