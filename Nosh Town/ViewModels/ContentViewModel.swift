@@ -17,7 +17,7 @@ final class ContentViewModel: ObservableObject {
     @Published var swipeHistory: [SwipeHistoryEntry]
     @Published var filters: ContentFilters {
         didSet {
-            logger.info("Filters updated to \(filters.logDescription, privacy: .public).")
+            logger.info("Filters updated to \(self.filters.logDescription, privacy: .public).")
             applyFilters()
         }
     }
