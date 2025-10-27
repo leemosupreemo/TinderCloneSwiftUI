@@ -13,10 +13,7 @@ import os
 private let logger = Logger(subsystem: "com.noshtown.app", category: "ContentView")
 
 struct ContentView: View {
-    @State private var profiles: [ProfileCardModel] = DemoProfileFactory.makeProfiles()
-    @State private var selectedProfile: ProfileCardModel?
-    @State private var popTrigger: CardSwipeDirection?
-    @State private var swipeHistory: [SwipeHistoryEntry] = []
+    @StateObject private var viewModel = ContentViewModel()
     @State private var activeSwipeDirections: [ProfileCardModel.ID: CardSwipeDirection] = [:]
     @State private var thresholdLoggedProfiles: Set<ProfileCardModel.ID> = []
 
@@ -29,7 +26,7 @@ struct ContentView: View {
                     cardDeckSection()
                     actionButtons()
 
-                    if !swipeHistory.isEmpty {
+                    if !viewModel.swipeHistory.isEmpty {
                         historySection()
                     }
                 }
@@ -41,25 +38,25 @@ struct ContentView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Reload") {
                         logger.info("Reload toolbar action triggered.")
-                        reloadProfiles()
+                        viewModel.reloadProfiles()
                     }
                 }
             }
             .onAppear {
-                logger.info("ContentView appeared with profile count \(profiles.count, privacy: .public).")
+                logger.info("ContentView appeared with profile count \(viewModel.profiles.count, privacy: .public).")
             }
         }
     }
 
     @ViewBuilder
     private func cardDeckSection() -> some View {
-        if profiles.isEmpty {
+        if viewModel.profiles.isEmpty {
             noProfilesPlaceholder()
         } else {
             CardSwipeView(
-                items: $profiles,
-                selectedItem: $selectedProfile,
-                popTrigger: $popTrigger
+                items: $viewModel.profiles,
+                selectedItem: $viewModel.selectedProfile,
+                popTrigger: $viewModel.popTrigger
             ) { profile, progress, direction in
                 cardView(for: profile, progress: progress, direction: direction)
             }
@@ -116,29 +113,29 @@ struct ContentView: View {
             }
 
             logger.notice("Completed swipe for profile \(profile.name, privacy: .public) with direction \(finalDirection.logDescription, privacy: .public).")
-            handleSwipeCompletion(for: profile, direction: finalDirection)
+            viewModel.handleSwipeCompletion(for: profile, direction: finalDirection)
         }
     }
 
     private func actionButtons() -> some View {
         HStack(spacing: 16) {
             Button {
-                logger.info("Dislike button tapped with remaining profile count \(profiles.count, privacy: .public).")
-                triggerSwipe(.left)
+                logger.info("Dislike button tapped with remaining profile count \(viewModel.profiles.count, privacy: .public).")
+                viewModel.triggerSwipe(.left)
             } label: {
                 Label("Dislike", systemImage: "xmark")
             }
             .buttonStyle(.bordered)
-            .disabled(profiles.isEmpty)
+            .disabled(viewModel.profiles.isEmpty)
 
             Button {
-                logger.info("Like button tapped with remaining profile count \(profiles.count, privacy: .public).")
-                triggerSwipe(.right)
+                logger.info("Like button tapped with remaining profile count \(viewModel.profiles.count, privacy: .public).")
+                viewModel.triggerSwipe(.right)
             } label: {
                 Label("Like", systemImage: "heart.fill")
             }
             .buttonStyle(.borderedProminent)
-            .disabled(profiles.isEmpty)
+            .disabled(viewModel.profiles.isEmpty)
         }
         .frame(maxWidth: .infinity, alignment: .center)
     }
@@ -149,7 +146,7 @@ struct ContentView: View {
                 .font(.headline)
 
             VStack(spacing: 8) {
-                ForEach(swipeHistory, id: \.self) { entry in
+                ForEach(viewModel.swipeHistory, id: \.self) { entry in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(entry.profileDescription)
                             .font(.subheadline)
@@ -184,45 +181,6 @@ struct ContentView: View {
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    private func handleSwipeCompletion(for profile: ProfileCardModel, direction: CardSwipeDirection) {
-        defer {
-            popTrigger = nil
-        }
-
-        guard direction != .idle else {
-            logger.debug("Swipe completed without action for profile \(profile.name, privacy: .public).")
-            return
-        }
-
-        let didLike = direction == .right
-        handleSwipeResult(profile, didLike: didLike)
-    }
-
-    private func handleSwipeResult(_ profile: ProfileCardModel, didLike: Bool) {
-        let entry = SwipeHistoryEntry(profileName: profile.name, didLike: didLike, timestamp: Date())
-        swipeHistory.append(entry)
-
-        let outcome = didLike ? "liked" : "disliked"
-        logger.info("Recorded swipe for profile \(profile.name, privacy: .public) with outcome \(outcome, privacy: .public).")
-    }
-
-    private func triggerSwipe(_ direction: CardSwipeDirection) {
-        guard profiles.isNotEmpty else {
-            logger.debug("Swipe trigger ignored because deck is empty.")
-            return
-        }
-
-        logger.debug("Triggering programmatic swipe with direction \(direction.logDescription, privacy: .public).")
-        popTrigger = direction
-    }
-
-    private func reloadProfiles() {
-        profiles = DemoProfileFactory.makeProfiles()
-        swipeHistory.removeAll()
-        selectedProfile = nil
-        popTrigger = nil
-        logger.info("Reloaded profile list with \(profiles.count, privacy: .public) entries.")
-    }
 }
 
 #Preview {
