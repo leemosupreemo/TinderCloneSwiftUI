@@ -16,6 +16,10 @@ final class ContentViewModel: ObservableObject {
     @Published var popTrigger: CardSwipeDirection?
     @Published var swipeHistory: [SwipeHistoryEntry]
 
+    var likedSwipeHistory: [SwipeHistoryEntry] {
+        swipeHistory.filter(\.didLike)
+    }
+
     private let logger = Logger(subsystem: "com.noshtown.app", category: "ContentView")
 
     init(
