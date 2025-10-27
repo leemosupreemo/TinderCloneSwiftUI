@@ -77,20 +77,24 @@ struct ContentView: View {
             swipeDirection: direction
         )
         .accessibilityLabel(Text("Profile card for \(profile.name)"))
-        .onChange(of: direction) { newDirection in
-            logger.debug("Tracking swipe direction update for profile \(profile.name, privacy: .public) to \(newDirection.logDescription, privacy: .public).")
+        .onChange(of: direction) { previousDirection, newDirection in
+            logger.debug("Swipe direction changed for profile \(profile.name, privacy: .public) from \(previousDirection.logDescription, privacy: .public) to \(newDirection.logDescription, privacy: .public).")
             activeSwipeDirections[profile.id] = newDirection
 
             if newDirection == .idle {
                 thresholdLoggedProfiles.remove(profile.id)
             }
         }
-        .onChange(of: progress) { newProgress in
+        .onChange(of: progress) { previousProgress, newProgress in
             guard let trackedDirection = activeSwipeDirections[profile.id], trackedDirection != .idle else {
                 return
             }
 
             let magnitude = abs(newProgress)
+
+            if previousProgress != newProgress {
+                logger.debug("Swipe progress updated for profile \(profile.name, privacy: .public) while heading \(trackedDirection.logDescription, privacy: .public) from \(Double(previousProgress), privacy: .public) to \(Double(newProgress), privacy: .public).")
+            }
 
             if magnitude >= swipeProgressThreshold {
                 if thresholdLoggedProfiles.insert(profile.id).inserted {
