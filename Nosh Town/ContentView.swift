@@ -73,7 +73,7 @@ struct ContentView: View {
         if viewModel.profiles.isEmpty {
             noProfilesPlaceholder()
         } else {
-            CardSwipeView(
+            AlignedCardSwipeView(
                 items: $viewModel.profiles,
                 selectedItem: $viewModel.selectedProfile,
                 popTrigger: $viewModel.popTrigger
