@@ -66,7 +66,7 @@ struct ContentView: View {
             .onNoMoreCardsLeft {
                 logger.notice("No more cards left in deck after swipe interaction.")
             }
-            .frame(height: 420)
+            .frame(height: 504)
         }
     }
 
@@ -238,6 +238,7 @@ struct ProfileCardModel: Identifiable, Hashable {
     let name: String
     let age: Int
     let accentColor: Color
+    let accentUIColor: UIColor
     let badgeImages: [UIImage]
 
     func hash(into hasher: inout Hasher) {
@@ -284,6 +285,7 @@ enum DemoProfileFactory {
                 name: sample.name,
                 age: sample.age,
                 accentColor: Color(sample.color),
+                accentUIColor: sample.color,
                 badgeImages: badgeImages
             )
         }
@@ -344,19 +346,39 @@ private struct ProfileCardView: View {
                 .fill(LinearGradient(colors: gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing))
 
             VStack(alignment: .leading, spacing: 16) {
-                headerView
                 badgesView
                 Spacer()
                 directionIndicator
             }
             .padding(24)
+
+            headerView
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .shadow(radius: 8, x: 0, y: 6)
     }
 
     private var gradientColors: [Color] {
-        [profile.accentColor.opacity(0.9), profile.accentColor.opacity(0.6)]
+        let primary = profile.accentUIColor.withAlphaComponent(1)
+        let secondary = ProfileCardView.makeSecondaryAccentColor(from: profile.accentUIColor)
+        return [Color(uiColor: primary), Color(uiColor: secondary)]
+    }
+
+    private static func makeSecondaryAccentColor(from baseColor: UIColor) -> UIColor {
+        var hue: CGFloat = 0
+        var saturation: CGFloat = 0
+        var brightness: CGFloat = 0
+        var alpha: CGFloat = 0
+
+        if baseColor.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) {
+            let adjustedSaturation = max(0, saturation * 0.85)
+            let adjustedBrightness = min(1, brightness * 1.1)
+            return UIColor(hue: hue, saturation: adjustedSaturation, brightness: adjustedBrightness, alpha: 1)
+        }
+
+        return baseColor.withAlphaComponent(1)
     }
 
     private var headerView: some View {
@@ -401,6 +423,7 @@ private struct ProfileCardView: View {
             .foregroundStyle(.white)
             .opacity(opacity)
             .accessibilityHidden(true)
+            .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 
