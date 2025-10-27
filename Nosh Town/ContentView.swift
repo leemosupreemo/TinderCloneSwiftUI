@@ -17,6 +17,7 @@ struct ContentView: View {
     @State private var activeSwipeDirections: [ProfileCardViewData.ID: CardSwipeDirection] = [:]
     @State private var thresholdLoggedProfiles: Set<ProfileCardViewData.ID> = []
     @State private var isShowingBookmarks = false
+    @State private var isShowingSettings = false
 
     private let swipeProgressThreshold: CGFloat = 0.55
 
@@ -46,8 +47,17 @@ struct ContentView: View {
     }
 
     private func bookmarkButtonRow() -> some View {
-        HStack {
+        HStack(spacing: 16) {
             Spacer()
+            Button {
+                logger.info("Settings button tapped with current filters \(viewModel.filters.logDescription, privacy: .public).")
+                isShowingSettings = true
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .imageScale(.large)
+                    .accessibilityLabel(Text("Adjust discovery filters"))
+            }
+            .buttonStyle(.plain)
             Button {
                 logger.info("Bookmark button tapped with liked history count \(viewModel.likedSwipeHistory.count, privacy: .public).")
                 isShowingBookmarks = true
@@ -59,10 +69,18 @@ struct ContentView: View {
             .buttonStyle(.plain)
         }
         .background(
-            NavigationLink(isActive: $isShowingBookmarks) {
-                SwipeHistoryView(entries: viewModel.likedSwipeHistory)
-            } label: {
-                EmptyView()
+            ZStack {
+                NavigationLink(isActive: $isShowingBookmarks) {
+                    SwipeHistoryView(entries: viewModel.likedSwipeHistory)
+                } label: {
+                    EmptyView()
+                }
+
+                NavigationLink(isActive: $isShowingSettings) {
+                    FilterSettingsView(filters: $viewModel.filters)
+                } label: {
+                    EmptyView()
+                }
             }
             .hidden()
         )
